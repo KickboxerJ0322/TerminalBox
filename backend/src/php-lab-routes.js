@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isValidSessionId } from './session/session-cookie.js';
-import { checkPhpAnswer, createPhpState, phpState, phpSummary, simulatePhpMemory, runPhpLesson, PHP_SIMULATION_NOTICE } from './php-lab.js';
+import { checkPhpAnswer, createPhpState, phpState, phpSummary, simulatePhpMemory, runPhpLesson, PHP_SIMULATION_NOTICE, placePhpCustomerData } from './php-lab.js';
 
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const digest = value => createHash('sha256').update(String(value)).digest();
@@ -149,7 +149,7 @@ export function installPhpRoutes(app, { isWebService, isLabService, labProxy, se
     const simulation = endpoint === 'api/memory-demo';
     if (simulation ? req.method !== 'POST' : req.method !== 'GET') return send(405, { error: 'この操作方法は使えません。' });
     if (!endpoint || endpoint === 'login') return loggedIn ? redirect(base + 'customers') : send(200, loginPage(mode), true);
-    if (simulation && loggedIn) return send(409, { simulation: true, notice: PHP_SIMULATION_NOTICE, error: '模擬演習のリクエストにはログインCookieを付けずに送信してください。' });
+    if (simulation && loggedIn) return send(409, { simulation: true, notice: PHP_SIMULATION_NOTICE, placePhpCustomerData, error: '模擬演習のリクエストにはログインCookieを付けずに送信してください。' });
     const customers = endpoint === 'customers' || endpoint === 'api/customers';
     if (customers && !loggedIn) return send(401, endpoint === 'customers' ? loginPage(mode, '顧客情報の閲覧にはログインが必要です。') : { error: 'ログインが必要です。' }, endpoint === 'customers');
     let body;
@@ -170,6 +170,7 @@ export function installPhpRoutes(app, { isWebService, isLabService, labProxy, se
       if (!authenticated(req, state, mode)) return send(401, { error: 'ログインの有効期限が切れました。' });
       if (raw.status !== 200 || typeof raw.output !== 'string' || !raw.output.startsWith('customer_id,name,birth_date,email')) throw new Error('顧客データを読み取れません。');
       state.normalViewed = true;
+      placePhpCustomerData(session, mode, raw.output);
       return endpoint === 'customers' ? send(200, customerPage(raw.output, mode), true) : send(200, { output: raw.output });
     } catch (error) {
       console.error(`PHP lesson failed: ${error.message}`);
