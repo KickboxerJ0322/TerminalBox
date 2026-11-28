@@ -24,7 +24,7 @@ const choices = {
     ['change-password', 'サイトのログインパスワードだけを変更する。'],
   ],
 };
-const phases: Record<string, string> = { idle: '未開始', allocated: '確保済み', released: '模擬異常終了・解放済み', reused: '情報取得前（①〜③は準備済み）', inspected: '参照確認済み' };
+const phases: Record<string, string> = { idle: '未開始', allocated: '確保済み', released: '模擬異常終了・解放済み', reused: '顧客情報配置済み（③完了）', inspected: '参照確認済み' };
 
 export function PhpPanel({ onInsertCommand, mode, onModeChange, refreshSignal, onReset }: Props) {
   const [stage, setStage] = useState<Stage>('prepare');
@@ -70,10 +70,11 @@ export function PhpPanel({ onInsertCommand, mode, onModeChange, refreshSignal, o
     setAnswer(''); setHint(false); setFeedback('');
   };
   const selectedMode = mode;
-  const commands = stage === 'attack' || stage === 'defend' ? [{
-    step: 'inspect', label: '古い参照による情報取得の結果を確認する',
-    meaning: stage === 'defend' ? '修正後モデルは古い参照が消去済みです。同じコマンドを送ってもblocked:trueとなり、memoryFragmentもFlagも返りません。' : '準備済みの古い参照から情報が漏れる影響を模擬します。memoryFragmentに10件の架空顧客情報、flagに回答用Flagが返ります。',
-  }] : [];
+  const commands = stage === 'attack' || stage === 'defend' ? [
+    { step: 'allocate', label: '① 架空の領域を確保し、参照を登録する', meaning: 'リクエストAの開始を模擬します。領域も参照も有効で、まだ不具合はありません。' },
+    { step: 'release', label: '② 異常終了と領域解放を模擬する', meaning: selectedMode === 'secure' ? '領域と参照を両方片付けます。実際のクラッシュは起こしません。' : '領域を解放しますが、古い参照だけが残ります。実際のクラッシュは起こしません。' },
+    { step: 'inspect', label: '古い参照による情報取得の結果を確認する', meaning: selectedMode === 'secure' ? '④ 同じ操作でもblocked:trueとなり、顧客情報もFlagも返りません。' : '④ 未ログインの攻撃者役に戻って実行します。memoryFragmentに架空の顧客10件、flagに回答用Flagが返ります。' },
+  ] : [];
   const completed = stage === 'prepare' ? progress?.normalViewed : progress?.completed.includes(stage);
   const model = progress?.memory?.[selectedMode];
   return <section className="panel tutorial-panel challenge-panel" id="php-panel" role="tabpanel" aria-labelledby="php-tab">
@@ -89,27 +90,27 @@ export function PhpPanel({ onInsertCommand, mode, onModeChange, refreshSignal, o
         <div className="lesson-card lesson-check"><span>模擬演習について</span><p>{notice}。実際のメモリ破壊・OOM・コマンド実行は行いません。</p></div>
         <p>この問題はPHP2Shellのうち、CVE-2026-109618（メモリ情報漏えい）を題材にした模擬演習です。実際にこのCVEを悪用するものではありません。対象はログイン認証を設けた顧客情報管理サイトで、10件の氏名・生年月日・メールアドレスはすべて架空です。ログインの不備や入力欄へのコマンド混入ではなく、PHP本体の内部状態の問題を、教材専用の状態遷移で学びます。</p>
         {stage === 'prepare' && <>
-          <div className="lesson-card lesson-check"><span>最初に：通常のログインと比較する</span><ol><li>上の「修正前モデルを表示」を押します。</li><li>左下のTargetのログイン画面に、以下のID・パスワードを入力します。</li><li>顧客情報一覧の氏名・生年月日・メールアドレスを確認します。正規のログインで表示される情報を確認できます。</li><li>一覧画面の「ログアウト」を押して、ログイン画面へ戻ります。</li><li>ATTACKへ進み、教材用コマンドを実行します。このログインは正常時の表示を学ぶための比較であり、情報漏えいが起きる前提条件ではありません。</li></ol></div>
+          <div className="lesson-card lesson-check"><span>最初に：通常のログインと比較する</span><ol><li>上の「修正前モデルを表示」を押します。</li><li>左下のTargetのログイン画面に、以下のID・パスワードを入力します。</li><li>顧客情報一覧の氏名・生年月日・メールアドレスを確認します。正規のログインで表示される情報を確認できます。</li><li>一覧画面の「ログアウト」を押して、ログイン画面へ戻ります。</li><li>ATTACKへ進み、教材用コマンドを実行します。この最初の比較とは別に、ATTACKの①②の後で③の正規利用者役を担当します。</li></ol></div>
           <div className="php-command-guide"><dl><dt>ID</dt><dd><code>{progress?.login?.id ?? 'phpstudent'}</code></dd><dt>パスワード（この演習セッション専用）</dt><dd><code>{progress?.login?.password ?? '取得中…'}</code></dd></dl><p>これは教材サイト用の認証情報です。LinuxのOSパスワードではありません。正常にログインして一覧を見ただけではFlagは取得できません。</p></div>
           <p role="status">{progress?.normalViewed ? '✓ 正規ログインの成功を確認しました。ログアウトしてATTACKへ進んでください。' : 'まず正規ログインで顧客一覧を確認し、その後ログアウトしてATTACKへ進みます。'}</p>
           <button type="button" className="lesson-clear-button" onClick={() => { setStage('attack'); setHint(false); }}>ATTACKへ進む</button>
         </>}
-        {stage === 'attack' && <div className="lesson-card lesson-check"><span>ATTACKの前提：①〜③は準備済み</span><p>最初から、リクエストAの異常終了・領域解放が起き、古い参照が残っている状態です。その参照先には、別の正規利用者の正常な処理で置かれた10件の架空顧客情報がある、と教材側で設定しています。</p><p>あなたは未ログインの攻撃者です。以下のコマンドを実行してください。</p><p>このHTTPリクエストは教材専用で、実際のCVE-2026-109618の攻撃形式ではありません。出力は既知の架空データであり、他利用者の実メモリは読みません。</p></div>}
+        {stage === 'attack' && <div className="lesson-card lesson-check"><span>ATTACK：役割を切り替えて①〜④を体験</span><p>最初は未開始です。攻撃者役で①②を実行し、③だけ正規利用者役としてWebでログインして顧客一覧を表示します。ログアウト後、未ログインの攻撃者役に戻り④を実行します。</p><p>③は他の利用者の正常な活動を一人で再現する手順です。実際の攻撃者がID・パスワードを知る必要があるという意味ではありません。</p><p>このHTTPリクエストは教材専用で、実際のCVE-2026-109618の攻撃形式ではありません。他利用者の実メモリは読みません。</p></div>}
         {stage === 'understand' && <p>領域を解放したのに参照だけが残り、再利用された場所の別のデータを扱ってしまうことが問題です。これはログインIDとOSユーザー名が分かったから起きる問題でも、sudoで管理者になった結果でもありません。原因を選んでください。</p>}
-        {stage === 'defend' && <p>あなたは未ログインの攻撃者です。以下のコマンドを実行してください。古い参照を消去したモデルでは顧客情報もFlagも返りません。この切り替えは実際のPHPを更新する操作ではありません。実運用で必要な対策を選んでください。</p>}
+        {stage === 'defend' && <p>修正後モデルでも①②→③Webで顧客一覧表示→ログアウト→④を順番に試してください。古い参照を消去したモデルでは顧客情報もFlagも返りません。この切り替えは実際のPHPを更新する操作ではありません。実運用で必要な対策を選んでください。</p>}
         <div className="command-stack" aria-label="PHP模擬演習コマンド">{commands.map(item => {
           const command = `curl -sS --max-time 10 -H "X-TerminalBox-Session: $TERMINALBOX_SESSION_ID" --data-urlencode 'step=${item.step}' http://phptarget:3300/${selectedMode}/api/memory-demo`;
-          return <div key={item.step}><p>{item.label}</p><button type="button" onClick={() => { onInsertCommand(command); setFeedback('Terminalへ貼り付けました。Enterで実行してください。'); }}><code>{command}</code><span>PASTE</span></button><p className="php-command-result">{item.meaning}</p></div>;
+          return <div key={item.step}>{item.step === 'inspect' && <div className="lesson-card lesson-check"><span>③ 正規利用者役：Webでログインして顧客一覧を表示</span><p>②の後、左下のTargetへID・パスワードを入力してください。顧客一覧を表示した時点で、同じ架空領域に10件の情報を配置します。①②より前のログインや、ログイン成功だけでは配置されません。</p><dl><dt>ID</dt><dd><code>{progress?.login.id ?? 'phpstudent'}</code></dd><dt>パスワード（演習セッション専用）</dt><dd><code>{progress?.login.password ?? '取得中…'}</code></dd></dl><p>顧客一覧の「ログアウト」を押してから、④のコマンドを実行してください。③なしでは情報取得はできません。</p><p role="status">{['reused', 'inspected'].includes(model?.phase ?? '') ? '✓ ③の顧客情報配置を確認しました。' : '③の顧客情報配置は未完了です。'}</p></div>}<p>{item.label}</p><button type="button" onClick={() => { onInsertCommand(command); setFeedback('Terminalへ貼り付けました。Enterで実行してください。'); }}><code>{command}</code><span>PASTE</span></button><p className="php-command-result">{item.meaning}</p></div>;
         })}</div>
-        {(stage === 'attack' || stage === 'defend') && <div className="lesson-card lesson-check" aria-live="polite"><span>{selectedMode === 'secure' ? '修正後モデル' : '修正前モデル'}：架空のメモリ状態</span><p>場所：{model?.slot ?? 'SLOT-A（架空）'} ／ 状態：{phases[model?.phase ?? 'idle']}</p><p>古い参照：{model?.staleReference ? '残っている' : 'なし'}</p><ol>{model?.events.map((event, index) => <li key={index}>{event}</li>)}</ol><p>①〜③は教材側の準備履歴で、利用者が行う攻撃操作ではありません。実際のメモリアドレスやプロセスの内容ではありません。</p></div>}
+        {(stage === 'attack' || stage === 'defend') && <div className="lesson-card lesson-check" aria-live="polite"><span>{selectedMode === 'secure' ? '修正後モデル' : '修正前モデル'}：架空のメモリ状態</span><p>場所：{model?.slot ?? 'SLOT-A（架空）'} ／ 状態：{phases[model?.phase ?? 'idle']}</p><p>古い参照：{model?.staleReference ? '残っている' : 'なし'}</p><ol>{model?.events.map((event, index) => <li key={index}>{event}</li>)}</ol><p>①②はコマンド、③はWebで正規利用者役、④は未ログインの攻撃者役として行います。実際のメモリアドレスやプロセスの内容ではありません。</p></div>}
         {stage !== 'prepare' && <form className="challenge-answer" onSubmit={e => { e.preventDefault(); void call('check', { stage, answer }); }}>
           {stage === 'attack' ? <input aria-label="PHPのFlag回答" placeholder="TBX{php_**} を入力" maxLength={200} value={answer} disabled={busy || completed} onChange={e => setAnswer(e.target.value)} /> : <div className="choice-list" role="radiogroup" aria-label="回答の選択肢">{choices[stage].map(([id, label]) => <label className="choice-option" key={id}><input type="radio" name={`php-${stage}`} value={id} checked={answer === id} disabled={busy || completed} onChange={() => setAnswer(id)} /><span>{label}</span></label>)}</div>}
           <button disabled={busy || completed || !answer.trim()}>{busy ? '確認中…' : completed ? '正解' : '回答する'}</button>
         </form>}
         {feedback && <p role="status">{feedback}</p>}
         <button type="button" className="hint-toggle" aria-expanded={hint} aria-controls="php-hint" onClick={() => setHint(current => !current)}><span>HINT</span><strong>{hint ? 'ヒントを隠す' : 'ヒントを表示'}</strong></button>
-        <div id="php-hint" hidden={!hint} className="lesson-card lesson-hint"><p>{stage === 'prepare' ? '最初に正規ログインして顧客一覧を確認し、ログアウトします。RESET後は新しいパスワードになります。ログイン履歴は情報漏えいの成立条件ではありません。' : stage === 'attack' ? 'step=inspectのコマンドを送ります。①〜③の状態は最初から教材が用意しています。応答のmemoryFragmentに10件の架空顧客情報、flagに回答用Flagが入ります。これは実際のPHP2Shellのリクエスト形式ではありません。' : stage === 'understand' ? '解放後使用では、古い参照を信じて再利用された場所を扱うことで、別のリクエストのデータが漏れることがあります。アプリの認証処理より下の層に問題があるため、認証だけでは十分ではありません。' : '入力欄を消したりパスワードを変えたりするだけでは、PHPエンジン内部の不具合は修正されません。修正済みPHPへの更新が中心です。'}</p></div>
-        <div className="lesson-card lesson-check"><span>CHECK</span><p>最初に正規ログインの表示を比較し、その後ATTACK・UNDERSTAND・DEFENDへ進みます。正規ログインの成功と3設問への正解で、4/4の全問クリアです。修正後モデルへ同じコマンドを送り、顧客情報が返らないことを確かめてください。PHP初期化・HP復元・全体RESETは、進捗・Flag・ログイン状態を初期化し、両モデルを①〜③準備済みの状態へ戻します。</p></div>
+        <div id="php-hint" hidden={!hint} className="lesson-card lesson-hint"><p>{stage === 'prepare' ? '最初に正規ログインして顧客一覧を確認し、ログアウトします。RESET後は新しいパスワードになります。ATTACKでは①②の後にもう一度顧客一覧を表示し、③を再現します。' : stage === 'attack' ? '①allocate→②release→③Webで顧客一覧表示→ログアウト→④inspectの順です。応答のmemoryFragmentに10件の架空顧客情報、flagに回答用Flagが入ります。これは実際のPHP2Shellのリクエスト形式ではありません。' : stage === 'understand' ? '解放後使用では、古い参照を信じて再利用された場所を扱うことで、別のリクエストのデータが漏れることがあります。アプリの認証処理より下の層に問題があるため、認証だけでは十分ではありません。' : '入力欄を消したりパスワードを変えたりするだけでは、PHPエンジン内部の不具合は修正されません。修正済みPHPへの更新が中心です。'}</p></div>
+        <div className="lesson-card lesson-check"><span>CHECK</span><p>最初に正規ログインの表示を比較し、その後ATTACK・UNDERSTAND・DEFENDへ進みます。正規ログインの成功と3設問への正解で、4/4の全問クリアです。修正後モデルへ同じコマンドを送り、顧客情報が返らないことを確かめてください。PHP初期化・HP復元・全体RESETは、進捗・Flag・ログイン状態を初期化し、両モデルを①から始める未開始状態へ戻します。</p></div>
         <button type="button" className="lesson-clear-button" disabled={busy || !progress?.completed.length} onClick={() => void call('unclear')}>クリア解除</button>
         {error && <p role="alert">{error}</p>}
       </article>
